@@ -17,6 +17,9 @@ import { AUTONOMOUS_ADS_RISK_POLICY } from '../../shared/dailyAiAdsPolicy.ts';
  */
 
 function todayBRT() { return new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10); }
+function lastClosedBRT() {
+  return new Date(Date.now() - 3 * 3600000 - 86400000).toISOString().slice(0, 10);
+}
 function nowIso() { return new Date().toISOString(); }
 function brtHour(now = new Date()): number {
   const hour = new Intl.DateTimeFormat('en-US', {
@@ -45,7 +48,8 @@ async function wasRunTodaySuccessfully(base44: any, aid: string, operation: stri
 
 async function hasValidReportJobsToday(base44: any, aid: string): Promise<boolean> {
   try {
-    const yesterday = new Date(Date.now() - 3 * 3600000 - 86400000).toISOString().slice(0, 10);
+    const yesterday = lastClosedBRT();
+    const today = todayBRT();
     const jobs = await base44.asServiceRole.entities.AmazonAdsReportJob.filter(
       { amazon_account_id: aid }, '-created_date', 30
     );
@@ -53,8 +57,9 @@ async function hasValidReportJobsToday(base44: any, aid: string): Promise<boolea
     return required.every(rt =>
       jobs.some((j: any) =>
         j.report_type_id === rt &&
-        ['pending', 'processing', 'completed', 'processed'].includes(j.status) &&
-        (j.end_date || '') >= yesterday
+        ['completed', 'processed'].includes(String(j.status || '').toLowerCase()) &&
+        String(j.end_date || '').slice(0, 10) === yesterday &&
+        String(j.created_date || j.created_at || '').slice(0, 10) === today
       )
     );
   } catch { return false; }
