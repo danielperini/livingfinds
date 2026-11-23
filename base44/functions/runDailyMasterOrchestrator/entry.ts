@@ -16,7 +16,7 @@ import { AUTONOMOUS_ADS_RISK_POLICY } from '../../shared/dailyAiAdsPolicy.ts';
  * - Idempotente: reexecuções no mesmo dia são seguras
  */
 
-function todayBRT() { return new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10); }
+function todayBRT(date = new Date()) { return new Date(date.getTime() - 3 * 3600000).toISOString().slice(0, 10); }
 function lastClosedBRT() {
   return new Date(Date.now() - 3 * 3600000 - 86400000).toISOString().slice(0, 10);
 }
@@ -34,6 +34,26 @@ function keywordEvaluationSlot(now = new Date()): number {
   if (hour < 14) return 0;
   if (hour < 18) return 1;
   return 2;
+}
+
+// Sincronização operacional três vezes ao dia: 10h, 14h e 18h BRT.
+function adsRefreshSlot(now = new Date()): number {
+  return keywordEvaluationSlot(now);
+}
+
+async function wasRunInCurrentRefreshSlot(base44: any, aid: string, operation: string, slot: number): Promise<boolean> {
+  if (slot < 0) return true;
+  try {
+    const logs = await base44.asServiceRole.entities.SyncExecutionLog.filter(
+      { amazon_account_id: aid, operation, status: 'success' },
+      '-started_at', 20
+    );
+    return logs.some((log: any) => {
+      const timestamp = log.completed_at || log.started_at || log.created_date;
+      return timestamp && todayBRT(new Date(timestamp)) === todayBRT() &&
+        keywordEvaluationSlot(new Date(timestamp)) === slot;
+    });
+  } catch { return false; }
 }
 
 async function wasRunTodaySuccessfully(base44: any, aid: string, operation: string): Promise<boolean> {
@@ -138,6 +158,7 @@ Deno.serve(async (req) => {
     // ciclos para que uma decisão recém-criada não fique parada até amanhã.
 
     // ── Verificar estado de cada etapa em paralelo ────────────────────────
+    const refreshSlot = adsRefreshSlot();
     const [
       catalogDone, salesDone, allJobsExist,
       campStateDone, invDone, manualTermsDone,
@@ -146,7 +167,7 @@ Deno.serve(async (req) => {
       wasRunTodaySuccessfully(base44, aid, 'sync_catalog'),
       wasRunTodaySuccessfully(base44, aid, 'sync_sales'),
       hasValidReportJobsToday(base44, aid),
-      wasRunTodaySuccessfully(base44, aid, 'sync_campaign_states'),
+      wasRunInCurrentRefreshSlot(base44, aid, 'sync_campaign_states', refreshSlot),
       wasRunTodaySuccessfully(base44, aid, 'inventory_kickoff'),
       wasRunTodaySuccessfully(base44, aid, 'manual_campaign_terms'),
       wasRunTodaySuccessfully(base44, aid, 'evaluate_new_campaigns_72h'),
@@ -431,6 +452,8 @@ Deno.serve(async (req) => {
         skipped: skipped.length,
         tasks: queue.map(t => t.label),
         skipped_tasks: skipped,
+        ads_refresh_slot: refreshSlot,
+        ads_refresh_schedule_brt: ['10:00', '14:00', '18:00'],
       }),
     }).catch(() => {});
 
@@ -443,6 +466,8 @@ Deno.serve(async (req) => {
       skipped: skipped.length,
       tasks: queue.map(t => t.label),
       skipped_tasks: skipped,
+      ads_refresh_slot: refreshSlot,
+      ads_refresh_schedule_brt: ['10:00', '14:00', '18:00'],
       duration_ms: Date.now() - t0,
     });
 
