@@ -1,5 +1,9 @@
 # Build the frontend from the same source revision as the backend.
 FROM node:22-bookworm-slim AS frontend
+ARG VITE_BASE44_APP_ID
+ARG VITE_BASE44_APP_BASE_URL
+ENV VITE_BASE44_APP_ID=$VITE_BASE44_APP_ID
+ENV VITE_BASE44_APP_BASE_URL=$VITE_BASE44_APP_BASE_URL
 
 WORKDIR /build
 COPY package.json package-lock.json ./
