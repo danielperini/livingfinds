@@ -1,14 +1,14 @@
 import React, { createContext, useState, useContext, useEffect } from 'react';
 import { base44 } from '@/api/base44Client';
 import { appParams } from '@/lib/app-params';
-import { createAxiosClient } from '@base44/sdk/dist/utils/axios-client';
 
 const AuthContext = createContext();
+const storage = typeof window === 'undefined' ? null : window.localStorage;
 
 function getSafeLoginReturnPath() {
-  if (typeof window === 'undefined') return '/';
+  if (typeof window === 'undefined') return '/analytics';
   const { pathname, search, hash } = window.location;
-  if (pathname === '/login' || pathname.startsWith('/login/')) return '/';
+  if (pathname === '/login' || pathname.startsWith('/login/')) return '/analytics';
   return `${pathname}${search}${hash}`;
 }
 
@@ -19,16 +19,20 @@ export const AuthProvider = ({ children }) => {
   const [isLoadingPublicSettings, setIsLoadingPublicSettings] = useState(true);
   const [authError, setAuthError] = useState(null);
   const [authChecked, setAuthChecked] = useState(false);
-  const [appPublicSettings, setAppPublicSettings] = useState(null);
+  const [appPublicSettings] = useState(null);
 
   const isPublicAuthRoute = typeof window !== 'undefined' &&
     ['/login', '/register', '/forgot-password', '/reset-password'].includes(window.location.pathname);
 
   useEffect(() => {
     if (isPublicAuthRoute) {
-      setIsLoadingAuth(false);
       setIsLoadingPublicSettings(false);
-      setAuthChecked(true);
+      if (appParams.token) checkUserAuth();
+      else {
+        setIsLoadingAuth(false);
+        setIsAuthenticated(false);
+        setAuthChecked(true);
+      }
       return;
     }
     checkAppState();
@@ -36,60 +40,25 @@ export const AuthProvider = ({ children }) => {
 
   const checkAppState = async () => {
     try {
-      setIsLoadingPublicSettings(true);
+      // Public settings belong to the Base44 hosted bootstrap and are not an
+      // authentication dependency in the self-hosted app. Calling them here
+      // is what sent unauthenticated browsers to api.base44.app and could
+      // leave the dashboard in a loading state after a 401.
+      setIsLoadingPublicSettings(false);
       setAuthError(null);
 
-      // Self-hosted deployments do not require a Base44 app id for the
-      // password login page. Avoid polling the public-settings endpoint with
-      // a literal null id, which can keep the auth bootstrap unresolved.
-      if (!appParams.appId) {
-        if (appParams.token) await checkUserAuth();
-        else {
-          setIsLoadingAuth(false);
-          setIsAuthenticated(false);
-          setAuthChecked(true);
-        }
-        setIsLoadingPublicSettings(false);
+      // A signed-out visitor must be released to the local login form without
+      // waiting for any Base44 public-settings request.
+      if (!appParams.token) {
+        setIsLoadingAuth(false);
+        setIsAuthenticated(false);
+        setAuthChecked(true);
         return;
       }
 
-      const appClient = createAxiosClient({
-        baseURL: `/api/apps/public`,
-        headers: { 'X-App-Id': appParams.appId },
-        token: appParams.token,
-        interceptResponses: true,
-      });
-
-      try {
-        const publicSettings = await appClient.get(`/prod/public-settings/by-id/${appParams.appId}`);
-        setAppPublicSettings(publicSettings);
-        if (appParams.token) await checkUserAuth();
-        else {
-          setIsLoadingAuth(false);
-          setIsAuthenticated(false);
-          setAuthChecked(true);
-        }
-        setIsLoadingPublicSettings(false);
-      } catch (appError) {
-        if (appError.status === 403 && appError.data?.extra_data?.reason) {
-          const reason = appError.data.extra_data.reason;
-          setAuthError({
-            type: reason,
-            message: reason === 'auth_required'
-              ? 'Authentication required'
-              : reason === 'user_not_registered'
-                ? 'User not registered for this app'
-                : appError.message,
-          });
-        } else {
-          setAuthError({ type: 'unknown', message: appError.message || 'Failed to load app' });
-        }
-        setIsLoadingPublicSettings(false);
-        setIsLoadingAuth(false);
-      }
+      await checkUserAuth();
     } catch (error) {
       setAuthError({ type: 'unknown', message: error.message || 'An unexpected error occurred' });
-      setIsLoadingPublicSettings(false);
       setIsLoadingAuth(false);
     }
   };
@@ -117,11 +86,17 @@ export const AuthProvider = ({ children }) => {
   const logout = (shouldRedirect = true) => {
     setUser(null);
     setIsAuthenticated(false);
-    if (shouldRedirect) base44.auth.logout(getSafeLoginReturnPath());
-    else base44.auth.logout();
+    storage?.removeItem('base44_access_token');
+    storage?.removeItem('base44_refresh_token');
+    fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
+    if (shouldRedirect) {
+      window.location.assign(`/login?returnTo=${encodeURIComponent(getSafeLoginReturnPath())}`);
+    }
   };
 
-  const navigateToLogin = () => base44.auth.redirectToLogin(getSafeLoginReturnPath());
+  const navigateToLogin = () => {
+    window.location.assign(`/login?returnTo=${encodeURIComponent(getSafeLoginReturnPath())}`);
+  };
 
   return (
     <AuthContext.Provider value={{

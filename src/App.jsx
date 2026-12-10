@@ -58,7 +58,7 @@ import TermIntelligence from '@/pages/TermIntelligence';
 import ApiCatalog from '@/pages/ApiCatalog';
 
 const AuthenticatedApp = () => {
-  const { isLoadingAuth, isLoadingPublicSettings, authError } = useAuth();
+  const { isLoadingAuth, authError } = useAuth();
   const [splashDone, setSplashDone] = useState(false);
   const [showSplash, setShowSplash] = useState(false);
   const isPublicAuthRoute = ['/login', '/register', '/forgot-password', '/reset-password'].includes(window.location.pathname);
@@ -94,7 +94,7 @@ const AuthenticatedApp = () => {
     checkSplash();
   }, [isPublicAuthRoute]);
 
-  if (!isPublicAuthRoute && (isLoadingPublicSettings || isLoadingAuth)) {
+  if (!isPublicAuthRoute && isLoadingAuth) {
     return (
       <div className="fixed inset-0 flex items-center justify-center bg-canvas">
         <div className="flex flex-col items-center gap-4">
@@ -109,7 +109,7 @@ const AuthenticatedApp = () => {
 
   if (!isPublicAuthRoute && authError?.type === 'user_not_registered') return <UserNotRegisteredError />;
 
-  if (!isPublicAuthRoute && !splashDone && !showSplash && !isLoadingAuth && !isLoadingPublicSettings && !authError) {
+  if (!isPublicAuthRoute && !splashDone && !showSplash && !isLoadingAuth && !authError) {
     return (
       <div className="fixed inset-0 flex items-center justify-center bg-canvas">
         <div className="w-6 h-6 border-2 border-cyan/40 border-t-cyan rounded-full animate-spin" />

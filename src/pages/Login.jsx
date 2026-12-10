@@ -4,6 +4,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { safeReturnTo } from "@/lib/authReturnTo";
+import { useAuth } from "@/lib/AuthContext";
+import { appParams } from "@/lib/app-params";
+import { Navigate } from "react-router-dom";
 
 function clearRecursiveLoginRedirect() {
   if (typeof window === "undefined") return;
@@ -35,7 +38,19 @@ function clearRecursiveLoginRedirect() {
 // auth bootstrap cannot observe and re-emit a nested from_url.
 clearRecursiveLoginRedirect();
 
+function postLoginDestination() {
+  if (typeof window === "undefined") return "/analytics";
+  // app-params removes from_url from the address bar during bootstrap. Keep
+  // its already-validated value in memory so a legitimate internal return
+  // destination is not lost, while returnTo still takes precedence.
+  if (new URLSearchParams(window.location.search).has("returnTo")) {
+    return safeReturnTo();
+  }
+  return appParams.fromUrl || safeReturnTo();
+}
+
 export default function Login() {
+  const { isAuthenticated, isLoadingAuth, authChecked } = useAuth();
   const openingAudioRef = useRef(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -45,6 +60,9 @@ export default function Login() {
   useEffect(() => {
     clearRecursiveLoginRedirect();
   }, []);
+
+  if (isLoadingAuth || !authChecked) return null;
+  if (isAuthenticated) return <Navigate to={postLoginDestination()} replace />;
 
   const playOpeningAudio = async () => {
     const audio = openingAudioRef.current;
@@ -81,7 +99,7 @@ export default function Login() {
       await playOpeningAudio();
       window.location.href = data.user?.must_change_password
         ? "/users?change_password=1"
-        : safeReturnTo();
+        : postLoginDestination();
     } catch (err) {
       setError(err.message || "Erro ao autenticar");
     } finally {
