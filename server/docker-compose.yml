@@ -28,7 +28,7 @@ services:
       dockerfile: server/Dockerfile
       args:
         VITE_BASE44_APP_ID: ${BASE44_APP_ID}
-        VITE_BASE44_APP_BASE_URL: ${BASE44_API_BASE}
+        VITE_BASE44_APP_BASE_URL: ${PUBLIC_APP_URL:-https://livingfinds.com.br}
     restart: unless-stopped
     depends_on:
       db:
