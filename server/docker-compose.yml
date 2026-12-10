@@ -22,9 +22,9 @@ services:
     build:
       context: ..
       dockerfile: server/Dockerfile
-    args:
-      VITE_BASE44_APP_ID: ${BASE44_APP_ID}
-      VITE_BASE44_APP_BASE_URL: ${BASE44_API_BASE}
+      args:
+        VITE_BASE44_APP_ID: ${BASE44_APP_ID}
+        VITE_BASE44_APP_BASE_URL: ${BASE44_API_BASE}
     restart: unless-stopped
     depends_on:
       db:
