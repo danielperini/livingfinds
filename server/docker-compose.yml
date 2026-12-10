@@ -2,6 +2,8 @@
 # Rode a partir da RAIZ do repo:  docker compose -f server/docker-compose.yml up -d --build
 services:
   db:
+    networks:
+      - internal
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
@@ -19,6 +21,8 @@ services:
       - '5432:5432'
 
   app:
+    networks:
+      - internal
     build:
       context: ..
       dockerfile: server/Dockerfile
@@ -48,3 +52,8 @@ services:
 
 volumes:
   pgdata:
+
+networks:
+  internal:
+    external: true
+    name: livingfinds_internal
