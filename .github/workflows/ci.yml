@@ -76,6 +76,7 @@ jobs:
             base44/shared/amazonBidCeiling.test.ts \
             base44/shared/configuredBidPolicy.test.ts \
             base44/shared/searchTermHarvestPolicy.test.ts \
+            base44/shared/campaignLifecyclePolicy.test.ts \
             base44/shared/canonicalCyclePolicy.test.ts \
             base44/shared/servingCampaignGrowthPolicy.test.ts \
             base44/shared/economicEvidencePolicy.test.ts \
