@@ -2,6 +2,7 @@ import { strict as assert } from 'node:assert';
 import {
   allocateProjectedBudget,
   inheritedPromotionBid,
+  indexLifecycleDecisionKeys,
   nextManualBid,
   shouldPromoteTerm,
   shouldRetireAutoCampaign,
@@ -44,4 +45,22 @@ Deno.test('projeções nunca ultrapassam budget global', () => {
   assert.equal(result.allocated, 100);
   assert.equal(result.allocations.winner, 80);
   assert.equal(result.allocations.weak, 20);
+});
+
+Deno.test('índice preserva as regras de duplicidade do lifecycle', () => {
+  const rows = [
+    { idempotency_key: 'active', status: 'approved' },
+    { idempotency_key: 'expired', status: 'expired' },
+    { idempotency_key: 'failed', status: 'failed' },
+    { idempotency_key: 'rejected', status: 'rejected' },
+    { idempotency_key: 'cancelled', status: 'cancelled' },
+    { idempotency_key: 'mixed', status: 'failed' },
+    { idempotency_key: 'mixed', status: 'executed' },
+    { idempotency_key: null, status: 'approved' },
+  ];
+  const index = indexLifecycleDecisionKeys(rows);
+  for (const key of ['active', 'expired', 'failed', 'rejected', 'cancelled', 'mixed', 'missing']) {
+    assert.equal(index.eligibility.has(key), rows.some(row => row.idempotency_key === key && !['failed', 'rejected', 'cancelled', 'expired'].includes(String(row.status || ''))));
+    assert.equal(index.retirement.has(key), rows.some(row => row.idempotency_key === key && !['failed', 'rejected', 'cancelled'].includes(String(row.status || ''))));
+  }
 });
