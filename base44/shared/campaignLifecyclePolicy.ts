@@ -103,3 +103,18 @@ export function allocateProjectedBudget(candidates: BudgetCandidate[], globalBud
   }
   return { allocations: result, allocated: Math.round((cap - remaining) * 100) / 100, remaining: Math.round(remaining * 100) / 100 };
 }
+
+// Preserve the two lifecycle rules' distinct treatment of expired decisions.
+export function indexLifecycleDecisionKeys(rows: Array<{ idempotency_key?: unknown; status?: unknown }>) {
+  const eligibility = new Set<string>();
+  const retirement = new Set<string>();
+  for (const row of rows) {
+    if (typeof row.idempotency_key !== 'string') continue;
+    const status = String(row.status || '');
+    if (!['failed', 'rejected', 'cancelled'].includes(status)) {
+      retirement.add(row.idempotency_key);
+      if (status !== 'expired') eligibility.add(row.idempotency_key);
+    }
+  }
+  return { eligibility, retirement };
+}
