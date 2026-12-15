@@ -1,5 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
-import { CAMPAIGN_LIFECYCLE_VERSION, shouldRetireAutoCampaign } from '../../shared/campaignLifecyclePolicy.ts';
+import { CAMPAIGN_LIFECYCLE_VERSION, indexLifecycleDecisionKeys, shouldRetireAutoCampaign } from '../../shared/campaignLifecyclePolicy.ts';
 import { productAdsEligibility } from '../../shared/productAdsEligibility.ts';
 import { aggregateLatestCampaignMetrics, brazilReportDate, brazilReportDateDaysAgo } from '../../shared/campaignMetricsIntegrity.ts';
 import { createOrLoadOptimizationDecision } from '../../shared/optimizationDecisionIdempotency.ts';
@@ -74,6 +74,7 @@ Deno.serve(async (request) => {
         base44.asServiceRole.entities.CampaignMetricsDaily.filter({ amazon_account_id: accountId }, '-date', 10000).catch(() => []),
         base44.asServiceRole.entities.OptimizationDecision.filter({ amazon_account_id: accountId }, '-created_at', 30000).catch(() => []),
       ]);
+      const priorDecisionKeys = indexLifecycleDecisionKeys(priorDecisions);
       const settings = settingsRows[0] || {};
       const targetAcos = finite(settings.target_acos || settings.acos_target || 15);
       const globalBudget = finite(settings.daily_budget_global || settings.account_daily_budget_limit || settings.daily_budget || 0);
@@ -207,7 +208,7 @@ Deno.serve(async (request) => {
         if (!eligibility.eligible) {
           const reasonCode = eligibility.reason;
           const key = `CAMPAIGN_PRODUCT_ELIGIBILITY|${accountId}|${id}|${reasonCode}|${decisionCycle}`;
-          if (priorDecisions.some((row: any) => row.idempotency_key === key && !['failed', 'rejected', 'cancelled', 'expired'].includes(String(row.status || '')))) continue;
+          if (priorDecisionKeys.eligibility.has(key)) continue;
           if (body.dry_run === true) {
             retirementDecisions.push({ campaign_id: id, asin, reason_code: reasonCode, dry_run: true });
             continue;
@@ -272,7 +273,7 @@ Deno.serve(async (request) => {
         });
         if (!retire) continue;
         const key = `AUTO_LIFECYCLE_RETIRE|${accountId}|${id}|30D_3D_NO_SALES|${decisionCycle}`;
-        if (priorDecisions.some((row: any) => row.idempotency_key === key && !['failed', 'rejected', 'cancelled'].includes(String(row.status || '')))) continue;
+        if (priorDecisionKeys.retirement.has(key)) continue;
         if (body.dry_run === true) {
           retirementDecisions.push({ campaign_id: id, asin, reason_code: 'AUTO_30D_3D_NO_SALES_RETIRE', dry_run: true });
           continue;
