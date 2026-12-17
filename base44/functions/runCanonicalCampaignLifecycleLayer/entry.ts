@@ -5,10 +5,19 @@ import { aggregateLatestCampaignMetrics, brazilReportDate, brazilReportDateDaysA
 import { createOrLoadOptimizationDecision } from '../../shared/optimizationDecisionIdempotency.ts';
 
 const invoke = async (base44: any, name: string, payload: Record<string, unknown>) => {
+  const started = Date.now();
+  const correlation = String(payload.decision_engine_correlation_id || payload.correlation_id || (payload.decision as any)?.correlation_id || '');
+  const trace = (phase: string) => console.info(JSON.stringify({
+    event: 'campaign_lifecycle_child', stage: name, phase,
+    correlation_id: correlation, elapsed_ms: Date.now() - started,
+  }));
+  trace('started');
   try {
     const response = await base44.asServiceRole.functions.invoke(name, payload);
+    trace('returned');
     return response?.data || response || { ok: true };
   } catch (error: any) {
+    trace('failed');
     return { ok: false, error: error?.response?.data?.error || error?.message || String(error) };
   }
 };
@@ -67,6 +76,13 @@ Deno.serve(async (request) => {
         dry_run: body.dry_run === true,
       };
 
+      const readStarted = Date.now();
+      const traceRead = (phase: string) => console.info(JSON.stringify({
+        event: 'campaign_lifecycle_reads', phase,
+        correlation_id: common.decision_engine_correlation_id,
+        elapsed_ms: Date.now() - readStarted,
+      }));
+      traceRead('started');
       const [settingsRows, campaigns, products, metricsRows, priorDecisions] = await Promise.all([
         base44.asServiceRole.entities.PerformanceSettings.filter({ amazon_account_id: accountId }, '-updated_at', 1).catch(() => []),
         base44.asServiceRole.entities.Campaign.filter({ amazon_account_id: accountId }, '-created_at', 10000).catch(() => []),
@@ -74,6 +90,7 @@ Deno.serve(async (request) => {
         base44.asServiceRole.entities.CampaignMetricsDaily.filter({ amazon_account_id: accountId }, '-date', 10000).catch(() => []),
         base44.asServiceRole.entities.OptimizationDecision.filter({ amazon_account_id: accountId }, '-created_at', 30000).catch(() => []),
       ]);
+      traceRead('returned');
       const priorDecisionKeys = indexLifecycleDecisionKeys(priorDecisions);
       const settings = settingsRows[0] || {};
       const targetAcos = finite(settings.target_acos || settings.acos_target || 15);
