@@ -386,33 +386,33 @@ Deno.serve(async (request) => {
         if (!dryRun) {
           pendingBankKeys.add(key);
           pendingBankWrites.push(async () => {
-          if (existingBank) {
-            await base44.asServiceRole.entities.TermBank.update(existingBank.id, bankRecord).catch(() => null);
-            bankUpdated++;
-          } else {
-            const created = await base44.asServiceRole.entities.TermBank.create({ ...bankRecord, created_at: now }).catch(() => null);
-            if (created) {
-              termBankByKey.set(key, created);
-              bankCreated++;
+            if (existingBank) {
+              await base44.asServiceRole.entities.TermBank.update(existingBank.id, bankRecord).catch(() => null);
+              bankUpdated++;
+            } else {
+              const created = await base44.asServiceRole.entities.TermBank.create({ ...bankRecord, created_at: now }).catch(() => null);
+              if (created) {
+                termBankByKey.set(key, created);
+                bankCreated++;
+              }
             }
-          }
-          // A Manual Exact já confirmada não pode continuar exibida como
-          // "No Bank"/Harvest Ready. Atualize somente o vínculo operacional;
-          // métricas e histórico do termo permanecem intactos.
-          if (existingExact) {
-            const keywordBankRow = keywordBankByKey.get(key);
-            if (keywordBankRow?.id) {
-              await base44.asServiceRole.entities.KeywordBank.update(keywordBankRow.id, {
-                lifecycle_status: 'HARVESTED',
-                harvest_candidate: false,
-                harvest_action: 'CREATE_EXACT',
-                harvest_executed_at: now,
-                last_decision: 'manual_exact_already_active_reconciled',
-                last_decision_at: now,
-                last_updated_at: now,
-              }).catch(() => null);
+            // A Manual Exact já confirmada não pode continuar exibida como
+            // "No Bank"/Harvest Ready. Atualize somente o vínculo operacional;
+            // métricas e histórico do termo permanecem intactos.
+            if (existingExact) {
+              const keywordBankRow = keywordBankByKey.get(key);
+              if (keywordBankRow?.id) {
+                await base44.asServiceRole.entities.KeywordBank.update(keywordBankRow.id, {
+                  lifecycle_status: 'HARVESTED',
+                  harvest_candidate: false,
+                  harvest_action: 'CREATE_EXACT',
+                  harvest_executed_at: now,
+                  last_decision: 'manual_exact_already_active_reconciled',
+                  last_decision_at: now,
+                  last_updated_at: now,
+                }).catch(() => null);
+              }
             }
-          }
           });
           if (pendingBankWrites.length >= 8) await flushBankWrites();
         }
