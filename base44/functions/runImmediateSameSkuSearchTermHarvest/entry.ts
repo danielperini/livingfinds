@@ -280,10 +280,20 @@ Deno.serve(async (request) => {
       let bankCreated = 0;
       let bankUpdated = 0;
 
+      // Limit concurrent bank persistence. The former serial loop waited for
+      // one database round trip per term, including unchanged terms.
+      const pendingBankWrites: Array<() => Promise<void>> = [];
+      const pendingBankKeys = new Set<string>();
+      const flushBankWrites = async () => {
+        const batch = pendingBankWrites.splice(0);
+        await Promise.all(batch.map((write) => write()));
+        pendingBankKeys.clear();
+      };
       for (const aggregate of aggregates) {
         if (body.sku && aggregate.sku.trim().toUpperCase() !== String(body.sku).trim().toUpperCase()) continue;
         const identity = skuKey(aggregate.sku, aggregate.asin);
         const key = `${identity}|${aggregate.normalizedTerm}`;
+        if (pendingBankKeys.has(key)) await flushBankWrites();
         const matchesSku = (row: any) => String(row.sku || '').trim().toUpperCase() === aggregate.sku.trim().toUpperCase()
           && String(row.asin || '').toUpperCase() === aggregate.asin;
         const productMatches = products.filter((row: any) => row.status !== 'archived' && row.catalog_sync_status !== 'duplicate' && matchesSku(row));
@@ -374,33 +384,37 @@ Deno.serve(async (request) => {
         };
 
         if (!dryRun) {
-          if (existingBank) {
-            await base44.asServiceRole.entities.TermBank.update(existingBank.id, bankRecord).catch(() => null);
-            bankUpdated++;
-          } else {
-            const created = await base44.asServiceRole.entities.TermBank.create({ ...bankRecord, created_at: now }).catch(() => null);
-            if (created) {
-              termBankByKey.set(key, created);
-              bankCreated++;
+          pendingBankKeys.add(key);
+          pendingBankWrites.push(async () => {
+            if (existingBank) {
+              await base44.asServiceRole.entities.TermBank.update(existingBank.id, bankRecord).catch(() => null);
+              bankUpdated++;
+            } else {
+              const created = await base44.asServiceRole.entities.TermBank.create({ ...bankRecord, created_at: now }).catch(() => null);
+              if (created) {
+                termBankByKey.set(key, created);
+                bankCreated++;
+              }
             }
-          }
-          // A Manual Exact já confirmada não pode continuar exibida como
-          // "No Bank"/Harvest Ready. Atualize somente o vínculo operacional;
-          // métricas e histórico do termo permanecem intactos.
-          if (existingExact) {
-            const keywordBankRow = keywordBankByKey.get(key);
-            if (keywordBankRow?.id) {
-              await base44.asServiceRole.entities.KeywordBank.update(keywordBankRow.id, {
-                lifecycle_status: 'HARVESTED',
-                harvest_candidate: false,
-                harvest_action: 'CREATE_EXACT',
-                harvest_executed_at: now,
-                last_decision: 'manual_exact_already_active_reconciled',
-                last_decision_at: now,
-                last_updated_at: now,
-              }).catch(() => null);
+            // A Manual Exact já confirmada não pode continuar exibida como
+            // "No Bank"/Harvest Ready. Atualize somente o vínculo operacional;
+            // métricas e histórico do termo permanecem intactos.
+            if (existingExact) {
+              const keywordBankRow = keywordBankByKey.get(key);
+              if (keywordBankRow?.id) {
+                await base44.asServiceRole.entities.KeywordBank.update(keywordBankRow.id, {
+                  lifecycle_status: 'HARVESTED',
+                  harvest_candidate: false,
+                  harvest_action: 'CREATE_EXACT',
+                  harvest_executed_at: now,
+                  last_decision: 'manual_exact_already_active_reconciled',
+                  last_decision_at: now,
+                  last_updated_at: now,
+                }).catch(() => null);
+              }
             }
-          }
+          });
+          if (pendingBankWrites.length >= 8) await flushBankWrites();
         }
 
         if (evaluation.eligible) {
@@ -411,6 +425,7 @@ Deno.serve(async (request) => {
         }
       }
 
+      await flushBankWrites();
       candidates.sort((a, b) =>
         b.winnerScore - a.winnerScore ||
         b.aggregate.sameSkuOrders - a.aggregate.sameSkuOrders ||

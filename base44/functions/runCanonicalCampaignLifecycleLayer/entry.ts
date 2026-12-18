@@ -111,6 +111,8 @@ Deno.serve(async (request) => {
 
       const kickoff = await invoke(base44, 'ensureActiveProductCampaignCoverage', {
         ...common,
+        // Harvest is owned by the next lifecycle stage; do not invoke it twice.
+        run_harvest: false,
         auto_initial_bid: 0.5,
         manual_initial_bid: 0.6,
         maximum_initial_manual_campaigns: 4,
