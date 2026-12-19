@@ -26,7 +26,7 @@ jobs:
           set -euo pipefail
           docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' server-app-1
           curl -fsS --max-time 10 http://127.0.0.1:8000/health | python3 -c 'import sys,json; d=json.load(sys.stdin); print(json.dumps({k:d.get(k) for k in ("ok","status","scheduler","release_sha") if k in d}))'
-          docker logs --since 36h server-app-1 2>&1 | python3 -c '
+          docker logs --timestamps --since 36h server-app-1 2>&1 | python3 -c '
           import sys,json,re,collections
           events=collections.deque(maxlen=500)
           for line in sys.stdin:
@@ -35,7 +35,7 @@ jobs:
               try: d=json.loads(line[pos:])
               except (ValueError,TypeError): continue
               if not isinstance(d,dict) or d.get("event") not in ("campaign_lifecycle_child","campaign_lifecycle_reads"): continue
-              safe={}
+              safe={"timestamp":line.split(" ",1)[0]}
               for k in ("event","stage","phase","correlation_id","elapsed_ms"):
                   v=d.get(k)
                   if isinstance(v,int) or isinstance(v,str) and re.fullmatch(r"[A-Za-z0-9_-]{1,100}",v): safe[k]=v
