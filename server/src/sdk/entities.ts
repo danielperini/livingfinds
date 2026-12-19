@@ -203,7 +203,15 @@ export class EntityRepo {
   private async filterRaw(where: Row, sort?: string | null, limit?: number, offset?: number): Promise<Row[]> {
     await ensureTable(this.table);
     const { clause, params } = buildWhere(where, 1);
-    let text = `SELECT * FROM ${q(this.table)} ${clause} ${buildOrder(sort)}`;
+    // Equivalent containment predicate lets the existing JSONB GIN index
+    // narrow exact normalized-term lookups before applying the scope.
+    let indexedClause = clause;
+    if (['TermBank', 'KeywordSuggestion', 'NegativeKeywordSuggestion'].includes(this.entity) &&
+      typeof where.normalized_term === 'string') {
+      params.push(JSON.stringify({ normalized_term: where.normalized_term }));
+      indexedClause += (clause ? ' AND' : 'WHERE') + ' data @> $' + params.length + '::jsonb';
+    }
+    let text = `SELECT * FROM ${q(this.table)} ${indexedClause} ${buildOrder(sort)}`;
     if (typeof limit === 'number') text += ` LIMIT ${Math.max(0, Math.floor(limit))}`;
     if (typeof offset === 'number') text += ` OFFSET ${Math.max(0, Math.floor(offset))}`;
     const rows = (await sql.unsafe(text, params as string[])) as unknown as Row[];
@@ -244,8 +252,15 @@ export class EntityRepo {
     if (['KeywordSuggestion', 'NegativeKeywordSuggestion', 'TermBank'].includes(this.entity)) {
       const scope = Object.fromEntries(['amazon_account_id', 'campaign_id', 'ad_group_id', 'asin', 'sku', 'match_type']
         .map(key => [key, payload[key] ?? null]));
-      const existing = await this.filter(scope);
-      const same = existing.find(row => row.normalized_term === payload.normalized_term);
+      const indexed = typeof payload.normalized_term === 'string';
+      const existing = await this.filter(indexed
+        ? { ...scope, normalized_term: payload.normalized_term } : scope);
+      let same = existing.find(row => row.normalized_term === payload.normalized_term);
+      // Legacy rows can lack a stored normalized_term, which the quality
+      // annotator derives on read. Preserve the original fallback for those.
+      if (!same && indexed) {
+        same = (await this.filter(scope)).find(row => row.normalized_term === payload.normalized_term);
+      }
       if (same) return same;
       for (const key of ['keyword_text', 'keyword', 'term']) {
         if (key in payload) payload[key] = payload.normalized_term;

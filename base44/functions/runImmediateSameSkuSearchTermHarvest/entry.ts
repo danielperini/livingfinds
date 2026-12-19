@@ -145,11 +145,19 @@ Deno.serve(async (request) => {
     for (const account of accounts) {
       const aid = account.id;
       const now = new Date().toISOString();
+      const harvestStarted = Date.now();
+      const traceHarvest = (stage: string) => console.info(JSON.stringify({
+        event: 'same_sku_harvest_stage', stage,
+        correlation_id: String(body.decision_engine_correlation_id || body.correlation_id || ''),
+        elapsed_ms: Date.now() - harvestStarted,
+      }));
+      traceHarvest('evidence_started');
       const { searchTerms, campaigns, products, economics, assessments, settingsRows, keywords, promotions, termBank, keywordBank, productAds } =
         await loadSearchTermHarvestEvidence(base44.asServiceRole.entities, aid, {
           startDate: cutoff, endDate: today, assessmentStart: dateOffset(today, -1),
         });
 
+      traceHarvest('evidence_loaded');
       const campaignById = new Map<string, any>();
       for (const campaign of campaigns) {
         for (const id of [campaign.id, campaign.campaign_id, campaign.amazon_campaign_id].filter(Boolean)) {
@@ -426,6 +434,7 @@ Deno.serve(async (request) => {
       }
 
       await flushBankWrites();
+      traceHarvest('bank_persisted');
       candidates.sort((a, b) =>
         b.winnerScore - a.winnerScore ||
         b.aggregate.sameSkuOrders - a.aggregate.sameSkuOrders ||
