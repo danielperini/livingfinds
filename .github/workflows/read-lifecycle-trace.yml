@@ -28,7 +28,7 @@ jobs:
           curl -fsS --max-time 10 http://127.0.0.1:8000/health | python3 -c 'import sys,json; d=json.load(sys.stdin); print(json.dumps({k:d.get(k) for k in ("ok","status","scheduler","release_sha") if k in d}))'
           docker logs --since 36h server-app-1 2>&1 | python3 -c '
           import sys,json,re,collections
-          events=collections.deque(maxlen=150)
+          events=collections.deque(maxlen=500)
           for line in sys.stdin:
               pos=line.find("{")
               if pos < 0: continue
@@ -40,7 +40,9 @@ jobs:
                   v=d.get(k)
                   if isinstance(v,int) or isinstance(v,str) and re.fullmatch(r"[A-Za-z0-9_-]{1,100}",v): safe[k]=v
               events.append(safe)
-          print("TRACE_COUNT_LAST_150="+str(len(events)))
+          print("TRACE_COUNT_LAST_500="+str(len(events)))
           for e in events: print(json.dumps(e))
           '
           REMOTE
+
+# Inspect post-deployment trace on December 19.
