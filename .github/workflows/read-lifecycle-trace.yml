@@ -34,7 +34,7 @@ jobs:
               if pos < 0: continue
               try: d=json.loads(line[pos:])
               except (ValueError,TypeError): continue
-              if not isinstance(d,dict) or d.get("event") not in ("campaign_lifecycle_child","campaign_lifecycle_reads"): continue
+              if not isinstance(d,dict) or d.get("event") not in ("campaign_lifecycle_child","campaign_lifecycle_reads","same_sku_harvest_stage"): continue
               safe={"timestamp":line.split(" ",1)[0]}
               for k in ("event","stage","phase","correlation_id","elapsed_ms"):
                   v=d.get(k)
